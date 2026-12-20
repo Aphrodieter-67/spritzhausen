@@ -1042,6 +1042,9 @@ function makeBalloon(){const p=swSpot();const g=new THREE.Group();const col=pick
 
 /* ---------- Kollision ---------- */
 function carCircles(x,y,a){const fx=Math.sin(a),fz=Math.cos(a);return[[x+fx*32,y+fz*32],[x-fx*32,y-fz*32]]}
+function circPen(cx,cy,r){let p=0;p+=Math.max(0,r+6-cx)+Math.max(0,r+6-cy)+Math.max(0,cx-(MW-r-6))+Math.max(0,cy-(MH-r-6));const L=W.grid.get(Math.floor(cx/300)*100+Math.floor(cy/300));if(L)for(const o of L){if(o.ell){const ex=(cx-o.x-o.w/2)/(o.w/2+r*.7),ey=(cy-o.y-o.h/2)/(o.h/2+r*.7),n=Math.hypot(ex,ey);if(n<1)p+=(1-n)*Math.min(o.w,o.h)/2;continue}const dx=Math.max(o.x-cx,0,cx-(o.x+o.w)),dy=Math.max(o.y-cy,0,cy-(o.y+o.h)),d=Math.hypot(dx,dy);if(d<r){p+=d>0?r-d:r+Math.min(cx-o.x,o.x+o.w-cx,cy-o.y,o.y+o.h-cy)}}return p}
+function carPen(x,y,a){let p=0;for(const[cx,cy]of carCircles(x,y,a))p+=circPen(cx,cy,25);return p}
+function carOK(x,y,a,p0){const p=carPen(x,y,a);return p0>0?p<=p0+.01:p===0}
 function carBlocked(x,y,a){for(const[cx,cy]of carCircles(x,y,a))if(blocked(cx,cy,25,W))return true;return false}
 function bodies(){const L=[];for(const p of G.peds)L.push({x:p.x,y:p.y,r:9,e:p,ped:1});for(const g of Object.values(G.givers))L.push({x:g.x,y:g.y,r:9,e:g});for(const c of G.cars)for(const[x,y]of carCircles(c.x,c.y,c.a))L.push({x,y,r:26,car:c});if(G.mis&&G.mis.gang)for(const k of G.mis.gang)L.push({x:k.x,y:k.y,r:9,e:k});if(G.mis&&G.mis.rivals)for(const c of G.mis.rivals)for(const[x,y]of carCircles(c.x,c.y,c.a))L.push({x,y,r:26,car:c});return L}
 function walkBlocked(x,y){if(blocked(x,y,8,W))return true;if(!G.drive)for(const[cx,cy]of carCircles(G.pc.x,G.pc.y,G.pc.a))if(Math.hypot(cx-x,cy-y)<40)return true;return false}
@@ -1108,12 +1111,20 @@ function update(dt){
   else{G.rev=false;target=m>.15?(back?0:440*m*(Math.abs(diff)>1.9?.35:1)):0}
   if(G.mis&&G.mis.count>0)target=0;
   pc.v+=Math.sign(target-pc.v)*Math.min(Math.abs(target-pc.v),(target*pc.v<0||target===0?700:target>pc.v?320:420)*dt);
-  if(G.air<=0){const turn=2.6*Math.min(1,Math.abs(pc.v)/110)*dt;pc.a+=Math.max(-turn,Math.min(turn,diff))}
+  const p0=carPen(pc.x,pc.y,pc.a);
+  if(G.air<=0){let turn=2.6*Math.min(1,Math.abs(pc.v)/110)*dt;if(m>.15&&Math.abs(pc.v)<30)turn=Math.max(turn,.9*dt);const a2=pc.a+Math.max(-turn,Math.min(turn,diff));if(carOK(pc.x,pc.y,a2,p0))pc.a=a2}
+  const p1=carPen(pc.x,pc.y,pc.a);
   const nx=pc.x+Math.sin(pc.a)*pc.v*dt,ny=pc.y+Math.cos(pc.a)*pc.v*dt;
-  let hitB=null;for(const b of bodies()){for(const[cx,cy]of carCircles(nx,ny,pc.a))if(Math.hypot(b.x-cx,b.y-cy)<b.r+25){hitB=b;break}if(hitB)break}
-  if(carBlocked(nx,ny,pc.a)||hitB){if(Math.abs(pc.v)>140&&G.air<=0){sfx(hitB?'horn':'bump');if(hitB&&hitB.e){hitB.e.jump=.5;hint(pick(['Huch! Zum Glück bremst dein Auto von allein.','Vorsicht! Hier läuft jemand.','Tröööt! Bitte Platz machen!']),2)}}pc.v=hitB?0:-pc.v*.25;
-   if(!carBlocked(pc.x,pc.y,pc.a)){/* bleibt stehen */}}
-  else{pc.x=nx;pc.y=ny}
+  // Menschen hüpfen zur Seite, Autos bremsen
+  let carHit=false;
+  for(const b of bodies()){for(const[cx,cy]of carCircles(nx,ny,pc.a)){const d=Math.hypot(b.x-cx,b.y-cy);if(d<b.r+25){if(b.car){const c0=carCircles(pc.x,pc.y,pc.a).reduce((m,[x,y])=>Math.min(m,Math.hypot(b.x-x,b.y-y)),1e9);if(d<c0)carHit=true;else continue}else if(b.e){const e=b.e,k=(b.r+27-d)/(d||1),px=e.x+(e.x-cx)*k,py=e.y+(e.y-cy)*k;if(!blocked(px,py,8,W)){e.x=px;e.y=py}if(!(e.jump>0)){e.jump=.5;if(Math.abs(pc.v)>120){sfx('horn');hint(pick(['Hui! Zur Seite gehüpft.','Tröööt! Bitte Platz machen!','Vorsicht, hier laufen Leute!']),1.6)}}if(Math.abs(pc.v)>90)pc.v*=.9}break}}if(carHit)break}
+  if(carHit){if(Math.abs(pc.v)>140)sfx('bump');pc.v=0}
+  else if(carOK(nx,ny,pc.a,p1)){pc.x=nx;pc.y=ny}
+  else{// an der Wand entlang rutschen
+   if(carOK(nx,pc.y,pc.a,p1)){pc.x=nx;pc.v*=.92}else if(carOK(pc.x,ny,pc.a,p1)){pc.y=ny;pc.v*=.92}
+   else{if(Math.abs(pc.v)>140&&G.air<=0)sfx('bump');pc.v=-pc.v*.2}}
+  // steckt das Auto noch drin, sanft nach außen schieben
+  const p2=carPen(pc.x,pc.y,pc.a);if(p2>0){let bx=0,by=0;for(let k=0;k<8;k++){const a=k/8*Math.PI*2,q=carPen(pc.x+Math.sin(a)*3,pc.y+Math.cos(a)*3,pc.a);if(q<p2){bx+=Math.sin(a)*(p2-q);by+=Math.cos(a)*(p2-q)}}const l=Math.hypot(bx,by);if(l>0){pc.x+=bx/l*Math.min(4,p2);pc.y+=by/l*Math.min(4,p2)}}
   // Schanzen
   if(G.air<=0&&pc.v>200)for(const r of W.ramps){const dx=pc.x-r.x,dy=pc.y-r.y;const ax=[[1,0],[0,1],[-1,0],[0,-1]][r.d];const along=dx*ax[0]+dy*ax[1],side=dx*-ax[1]+dy*ax[0];if(Math.abs(side)<42&&along>20&&along<55){const hd=Math.sin(pc.a)*ax[0]+Math.cos(pc.a)*ax[1];if(hd>.5){G.air=.55+pc.v/700;G.airT=G.air;sfx('jump');if(G.mis&&G.mis.jumps!=null){G.mis.jumps++;hint(`Sprung ${G.mis.jumps} von ${G.mis.need}! 🤸`,1.6)}else hint(pick(['Juhuuu! 🤸','Was für ein Sprung!','Fliiieg!']),1.4)}}}
   if(G.air>0){G.air-=dt;if(G.air<=0)sfx('land')}
@@ -1127,13 +1138,13 @@ function update(dt){
  // Fußgänger
  for(const p of G.peds){p.wet=Math.max(0,p.wet-dt);p.jump=Math.max(0,(p.jump||0)-dt);const o=laneOff(p.from,p.to,(RD/2-SW/2)*p.side),tx=p.to.x+o.x,ty=p.to.y+o.y;const dx=tx-p.x,dy=ty-p.y,d=Math.hypot(dx,dy);
   const nearP=Math.hypot(P.x-p.x,P.y-p.y)<30;if(d<4){p.from=p.to;p.to=nextNode(p.to,p.from===p.to?null:p.from);if(Math.random()<.3)p.idle=RF(.5,2)}
-  if(p.idle>0){p.idle-=dt;p.moving=false;continue}if(nearP||(G.drive&&carCircles(pc.x,pc.y,pc.a).some(([x,y])=>Math.hypot(x-p.x,y-p.y)<40))){p.moving=false;continue}
+  if(p.idle>0){p.idle-=dt;p.moving=false;continue}if(nearP){p.moving=false;continue}
   const s=Math.min(d,p.spd*dt);p.x+=dx/d*s;p.y+=dy/d*s;p.moving=true}
  // Autos
  const obstacles=[...G.peds.map(p=>({x:p.x,y:p.y})),...Object.values(G.givers),G.P,...carCircles(pc.x,pc.y,pc.a).map(([x,y])=>({x,y}))];
  for(const c of G.cars)driveNPC(c,dt,obstacles,c.spd);
  // Givers schauen zum Spieler
- for(const g of Object.values(G.givers)){g.wet=Math.max(0,g.wet-dt);g.jump=Math.max(0,(g.jump||0)-dt)}
+ for(const g of Object.values(G.givers)){g.wet=Math.max(0,g.wet-dt);g.jump=Math.max(0,(g.jump||0)-dt);const p=W.givers[g.mid],d=Math.hypot(p.x-g.x,p.y-g.y);if(d>2){const s=Math.min(d,40*dt);g.x+=(p.x-g.x)/d*s;g.y+=(p.y-g.y)/d*s}}
  // Ballons
  for(const b of G.balloons){if(D2(b,P)<(G.drive?60:48)){if(G.mis){if(!G.bWarn||G.t-G.bWarn>6){G.bWarn=G.t;hint('Rätsel-Ballons gibt es nach dem Auftrag!',2)}}else{openBalloon(b);return}}}
  // Spritzer
