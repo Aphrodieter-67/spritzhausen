@@ -1,0 +1,17 @@
+{
+  "name": "Spritzhausen",
+  "short_name": "Spritzhausen",
+  "description": "Fahr mit dem Cabrio durch Spritzhausen, erledige Aufträge mit der Wasserpistole und löse Aufgaben aus Mathe und Deutsch",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fbfdff",
+  "theme_color": "#fbfdff",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
