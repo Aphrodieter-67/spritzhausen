@@ -140,6 +140,7 @@ h1{font-size:clamp(28px,7vw,46px);line-height:1.08;margin:0}
 <p>🕹️ <b>Fahren und Laufen:</b> Finger auf die linke Bildschirmhälfte legen und in die Richtung ziehen, in die du willst.</p>
 <p>👀 <b>Umschauen:</b> Mit dem Finger auf der rechten Hälfte wischen.</p>
 <p>🚗 <b>Auto:</b> Mit dem 🚗-Knopf steigst du ein, mit 🚶 wieder aus. Ist dein Auto weit weg, kommt es zu dir. Mit 📯 hupst du.</p>
+<p>💥 <b>Unfall:</b> Fährst du mit Schwung gegen etwas, musst du eine Aufgabe lösen. Beim langsamen Rangieren passiert nichts, und pro Unfall gibt es nur eine Aufgabe.</p>
 <p>💦 <b>Spritzen:</b> Den blauen 💦-Knopf drücken oder auf jemanden tippen. Das geht auch aus dem Auto.</p>
 <p>❗ <b>Aufträge:</b> Fahr zu einem bunten Kreis auf der Karte. Dort wartet jemand mit einem Auftrag. Der gelbe Pfeil über dir zeigt immer zum nächsten Ziel.</p>
 <p>🎈 <b>Rätsel-Ballons:</b> Überall schweben Ballons mit Fragezeichen. Fahr hindurch und löse die Aufgabe – das gibt Punkte.</p>
@@ -1118,6 +1119,9 @@ function toggleCar(){initAudio();const P=G.P,pc=G.pc;
   if(!spot){hint('Hier passt dein Auto nicht hin. Geh ein Stück auf die Straße!',2.5);return}
   pc.x=spot.x;pc.y=spot.y;pc.a=camYaw;sfx('horn');hint('Tut-tut! Dein Auto ist da.',1.6)}
  G.drive=true;pc.v=0;sfx('door');updBtns()}
+// Unfall: nur eine Aufgabe pro Unfall – erst wieder, wenn man ein Stück weitergefahren ist
+function crashReady(){const c=G.crashAt;return !c||(G.t-c.t>8&&Math.hypot(G.pc.x-c.x,G.pc.y-c.y)>300)}
+function crashTask(){sfx('bump');showTask('<p class="big">💥</p><p class="ev">Bumms – ein Unfall! Zum Glück ist niemandem etwas passiert. Löse eine Aufgabe, dann geht’s weiter.</p>','var(--red)',[['resume','Vorsichtig weiterfahren 🚗']])}
 function updBtns(){$('#carBtn').textContent=G.drive?'🚶':'🚗';$('#carBtn').setAttribute('aria-label',G.drive?'Aussteigen':'Ins Auto steigen');$('#hornBtn').style.display=G.drive?'block':'none'}
 
 /* ---------- Spiel-Schleife ---------- */
@@ -1141,13 +1145,15 @@ function update(dt){
   const p1=carPen(pc.x,pc.y,pc.a);
   const nx=pc.x+Math.sin(pc.a)*pc.v*dt,ny=pc.y+Math.cos(pc.a)*pc.v*dt;
   // Menschen hüpfen zur Seite, Autos bremsen
-  let carHit=false;
-  for(const b of bodies()){for(const[cx,cy]of carCircles(nx,ny,pc.a)){const d=Math.hypot(b.x-cx,b.y-cy);if(d<b.r+25){if(b.car){const c0=carCircles(pc.x,pc.y,pc.a).reduce((m,[x,y])=>Math.min(m,Math.hypot(b.x-x,b.y-y)),1e9);if(d<c0)carHit=true;else continue}else if(b.e){const e=b.e,k=(b.r+27-d)/(d||1),px=e.x+(e.x-cx)*k,py=e.y+(e.y-cy)*k;if(!blocked(px,py,8,W)){e.x=px;e.y=py}if(!(e.jump>0)){e.jump=.5;if(Math.abs(pc.v)>120){sfx('horn');hint(pick(['Hui! Zur Seite gehüpft.','Tröööt! Bitte Platz machen!','Vorsicht, hier laufen Leute!']),1.6)}}if(Math.abs(pc.v)>90)pc.v*=.9}break}}if(carHit)break}
-  if(carHit){if(Math.abs(pc.v)>140)sfx('bump');pc.v=0}
+  let carHit=false,hitV=0;
+  for(const b of bodies()){for(const[cx,cy]of carCircles(nx,ny,pc.a)){const d=Math.hypot(b.x-cx,b.y-cy);if(d<b.r+25){if(b.car){const c0=carCircles(pc.x,pc.y,pc.a).reduce((m,[x,y])=>Math.min(m,Math.hypot(b.x-x,b.y-y)),1e9);if(d<c0)carHit=true;else continue}else if(b.e){const e=b.e,k=(b.r+27-d)/(d||1),px=e.x+(e.x-cx)*k,py=e.y+(e.y-cy)*k;if(!blocked(px,py,8,W)){e.x=px;e.y=py}if(!(e.jump>0)){e.jump=.5;if(Math.abs(pc.v)>120){sfx('horn');hint(pick(['Hui! Zur Seite gehüpft.','Tröööt! Bitte Platz machen!','Vorsicht, hier laufen Leute!']),1.6)}}if(Math.abs(pc.v)>180)hitV=Math.max(hitV,Math.abs(pc.v));if(Math.abs(pc.v)>90)pc.v*=.9}break}}if(carHit)break}
+  if(carHit){if(Math.abs(pc.v)>140)sfx('bump');hitV=Math.max(hitV,Math.abs(pc.v));pc.v=0}
   else if(carOK(nx,ny,pc.a,p1)){pc.x=nx;pc.y=ny}
   else{// an der Wand entlang rutschen
-   if(carOK(nx,pc.y,pc.a,p1)){pc.x=nx;pc.v*=.92}else if(carOK(pc.x,ny,pc.a,p1)){pc.y=ny;pc.v*=.92}
-   else{if(Math.abs(pc.v)>140&&G.air<=0)sfx('bump');pc.v=-pc.v*.2}}
+   const ddx=Math.abs(nx-pc.x),ddy=Math.abs(ny-pc.y),st=Math.hypot(ddx,ddy)||1;
+   if(ddx>.35*st&&carOK(nx,pc.y,pc.a,p1)){pc.x=nx;pc.v*=.92}else if(ddy>.35*st&&carOK(pc.x,ny,pc.a,p1)){pc.y=ny;pc.v*=.92}
+   else{if(Math.abs(pc.v)>140&&G.air<=0)sfx('bump');if(G.air<=0)hitV=Math.max(hitV,Math.abs(pc.v));pc.v=-pc.v*.2}}
+  if(hitV>180&&crashReady()){G.crashAt={x:pc.x,y:pc.y,t:G.t};pc.v=0;crashTask();return}
   // steckt das Auto noch drin, sanft nach außen schieben
   const p2=carPen(pc.x,pc.y,pc.a);if(p2>0){let bx=0,by=0;for(let k=0;k<8;k++){const a=k/8*Math.PI*2,q=carPen(pc.x+Math.sin(a)*3,pc.y+Math.cos(a)*3,pc.a);if(q<p2){bx+=Math.sin(a)*(p2-q);by+=Math.cos(a)*(p2-q)}}const l=Math.hypot(bx,by);if(l>0){pc.x+=bx/l*Math.min(4,p2);pc.y+=by/l*Math.min(4,p2)}}
   // Schanzen
